@@ -1,21 +1,26 @@
 import argparse
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 
 from backend.candidate.extractor import (
-    build_extraction_prompt,
-    chunk_markdown,
+    extract_deterministic_profile,
     merge_profiles,
-    normalize_missing,
-    parse_profile_json,
 )
 from backend.candidate.ingestion import sha256_file
 from backend.candidate.markitdown_adapter import convert_to_markdown, read_markdown
-from backend.candidate.ollama import OllamaProvider
 from backend.database.sqlite import SQLiteStore
+from backend.jobs.tracker import STATUSES, JobTracker, make_job_key
 from backend.evidence.service import apply_evidence_gate, normalize_evidence
+
+
+def _default_db() -> str:
+    return str(Path(os.getenv("JOB_AGENT_DB", "data/job_agent.db")).expanduser())
+
+
+DEFAULT_DB = _default_db()
 
 
 def convert_cv_to_markdown(path: str, output: str | None = None) -> dict:
@@ -32,39 +37,9 @@ def convert_cv_to_markdown(path: str, output: str | None = None) -> dict:
     return result
 
 
-def _extract_chunks(markdown: str, provider: OllamaProvider) -> list[dict]:
-    """Build a reliable baseline profile, with optional LLM enrichment."""
-    from backend.candidate.extractor import extract_deterministic_profile
-
-    baseline = extract_deterministic_profile(markdown)
-    profiles = [baseline]
-
-    # CPU-only machines should not block ingestion on an optional LLM call.
-    # Enable explicitly with ENABLE_LLM_EXTRACTION=1.
-    if os.getenv("ENABLE_LLM_EXTRACTION", "").lower() not in {"1", "true", "yes"}:
-        print("Candidate extraction: deterministic baseline complete; LLM enrichment disabled", flush=True)
-        return profiles
-
-    chunks = chunk_markdown(markdown)
-    print(f"Candidate extraction: {len(chunks)} chunks queued for optional LLM enrichment", flush=True)
-
-    for index, chunk in enumerate(chunks, start=1):
-        prompt = build_extraction_prompt(chunk, chunk_index=index, total_chunks=len(chunks))
-        try:
-            print(f"[chunk {index}/{len(chunks)}] optional LLM enrichment...", flush=True)
-            parsed = parse_profile_json(provider.generate_json(prompt))
-            profiles.append(normalize_missing(parsed))
-            print(f"[chunk {index}/{len(chunks)}] enrichment completed", flush=True)
-        except Exception as exc:
-            print(f"[chunk {index}/{len(chunks)}] enrichment skipped: {exc}", flush=True)
-
-    return profiles
-
-
 def ingest_markdown(
     path: str,
-    db_path: str = "data/job_agent.db",
-    model: str | None = None,
+    db_path: str = DEFAULT_DB,
     document_sha256: str | None = None,
 ) -> dict:
     """Ingest an already-created Markdown artifact."""
@@ -83,12 +58,7 @@ def ingest_markdown(
         flush=True,
     )
 
-    provider = OllamaProvider(model=model)
-
-    chunk_profiles = _extract_chunks(
-        markdown,
-        provider,
-    )
+    chunk_profiles = [extract_deterministic_profile(markdown)]
 
     print(
         "Candidate extraction: merging knowledge...",
@@ -186,8 +156,7 @@ def ingest_markdown(
 
 def ingest_cv(
     path: str,
-    db_path: str = "data/job_agent.db",
-    model: str | None = None,
+    db_path: str = DEFAULT_DB,
 ) -> dict:
     """End-to-end CV ingestion with duplicate protection."""
 
@@ -200,7 +169,7 @@ def ingest_cv(
     source_sha256 = sha256_file(source)
 
     # Check for an existing document BEFORE running
-    # MarkItDown or Ollama.
+    # MarkItDown.
     store = SQLiteStore(db_path)
 
     try:
@@ -240,7 +209,7 @@ def ingest_cv(
             ),
         }
 
-    # Only new CVs reach MarkItDown/Ollama.
+    # Only new CVs reach MarkItDown.
     with tempfile.TemporaryDirectory(
         prefix="job-agent-md-"
     ) as temp_dir:
@@ -269,7 +238,6 @@ def ingest_cv(
         result = ingest_markdown(
             str(temporary_md),
             db_path=db_path,
-            model=model,
             document_sha256=source_sha256,
         )
 
@@ -280,6 +248,28 @@ def ingest_cv(
         result["duplicate"] = False
 
         return result
+
+
+def filter_candidates(tracker: JobTracker, candidates: list[dict], status: str, dry_run: bool) -> list[dict]:
+    """Return only jobs not yet tracked, and record them so they never reappear."""
+    fresh = tracker.filter_unseen(candidates)
+    unique, seen_keys = [], set()
+    for job in fresh:
+        key = make_job_key(job.get("company", ""), job.get("title", ""), job.get("location"), job.get("url"))
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        unique.append(job)
+        if not dry_run:
+            tracker.add(job["company"], job["title"], job.get("location"), status=status,
+                        fit=job.get("fit"), url=job.get("url"), notes=job.get("notes"))
+    return unique
+
+
+def _dump(result) -> str:
+    """JSON text that the current console can always encode (escapes non-ASCII on legacy code pages)."""
+    encoding = (sys.stdout.encoding or "").lower()
+    return json.dumps(result, indent=2, ensure_ascii="utf" not in encoding)
 
 
 def main() -> None:
@@ -317,11 +307,7 @@ def main() -> None:
     ingest_md.add_argument("path")
     ingest_md.add_argument(
         "--db",
-        default="data/job_agent.db",
-    )
-    ingest_md.add_argument(
-        "--model",
-        default=None,
+        default=DEFAULT_DB,
     )
 
     ingest = sub.add_parser(
@@ -335,14 +321,84 @@ def main() -> None:
     ingest.add_argument("path")
     ingest.add_argument(
         "--db",
-        default="data/job_agent.db",
-    )
-    ingest.add_argument(
-        "--model",
-        default=None,
+        default=DEFAULT_DB,
     )
 
+    job_add = sub.add_parser("job-add", help="Record a job in the tracker")
+    job_add.add_argument("company")
+    job_add.add_argument("title")
+    job_add.add_argument("--location", default=None)
+    job_add.add_argument("--url", default=None)
+    job_add.add_argument("--status", default="Seen", choices=STATUSES)
+    job_add.add_argument("--fit", default=None)
+    job_add.add_argument("--notes", default=None)
+    job_add.add_argument("--db", default=DEFAULT_DB)
+
+    job_status = sub.add_parser("job-status", help="Change a tracked job's status")
+    job_status.add_argument("job_id", type=int)
+    job_status.add_argument("status", choices=STATUSES)
+    job_status.add_argument("--cv-version", default=None)
+    job_status.add_argument("--db", default=DEFAULT_DB)
+
+    job_update = sub.add_parser("job-update", help="Correct details of a tracked job")
+    job_update.add_argument("job_id", type=int)
+    for name in ("company", "title", "location", "url", "fit", "notes", "cv-version"):
+        job_update.add_argument(f"--{name}", default=None)
+    job_update.add_argument("--db", default=DEFAULT_DB)
+
+    job_list = sub.add_parser("job-list", help="List tracked jobs")
+    job_list.add_argument("--status", default=None, choices=STATUSES)
+    job_list.add_argument("--db", default=DEFAULT_DB)
+
+    job_import = sub.add_parser("job-import", help="Import jobs from CSV")
+    job_import.add_argument("path")
+    job_import.add_argument("--db", default=DEFAULT_DB)
+
+    job_export = sub.add_parser("job-export", help="Export tracked jobs to CSV")
+    job_export.add_argument("path")
+    job_export.add_argument("--db", default=DEFAULT_DB)
+
+    job_filter = sub.add_parser(
+        "job-filter",
+        help="Read candidate jobs (JSON list, file or stdin), print only unseen ones and record them",
+    )
+    job_filter.add_argument("path", nargs="?", default="-")
+    job_filter.add_argument("--status", default="Shortlisted", choices=STATUSES,
+                            help="status recorded for the unseen jobs it prints")
+    job_filter.add_argument("--dry-run", action="store_true", help="do not record anything")
+    job_filter.add_argument("--db", default=DEFAULT_DB)
+
     args = parser.parse_args()
+
+    if args.command.startswith("job-"):
+        tracker = JobTracker(args.db)
+        try:
+            if args.command == "job-add":
+                job_id, created = tracker.add(
+                    args.company, args.title, args.location, status=args.status,
+                    fit=args.fit, url=args.url, notes=args.notes,
+                )
+                result = {"job_id": job_id, "created": created}
+            elif args.command == "job-status":
+                tracker.set_status(args.job_id, args.status, cv_version=args.cv_version)
+                result = {"job_id": args.job_id, "status": args.status}
+            elif args.command == "job-update":
+                tracker.update(args.job_id, company=args.company, title=args.title, location=args.location,
+                               url=args.url, fit=args.fit, notes=args.notes, cv_version=args.cv_version)
+                result = {"job_id": args.job_id, "updated": True}
+            elif args.command == "job-list":
+                result = tracker.list(args.status)
+            elif args.command == "job-filter":
+                raw = sys.stdin.read() if args.path == "-" else Path(args.path).read_text(encoding="utf-8")
+                result = filter_candidates(tracker, json.loads(raw), args.status, args.dry_run)
+            elif args.command == "job-import":
+                result = tracker.import_csv(args.path)
+            else:
+                result = {"exported": tracker.export_csv(args.path)}
+        finally:
+            tracker.close()
+        print(_dump(result))
+        return
 
     if args.command == "convert-cv":
         result = convert_cv_to_markdown(
@@ -354,14 +410,12 @@ def main() -> None:
         result = ingest_markdown(
             args.path,
             args.db,
-            args.model,
         )
 
     elif args.command == "ingest-cv":
         result = ingest_cv(
             args.path,
             args.db,
-            args.model,
         )
 
     else:
@@ -369,13 +423,7 @@ def main() -> None:
             f"Unsupported command: {args.command}"
         )
 
-    print(
-        json.dumps(
-            result,
-            indent=2,
-            ensure_ascii=False,
-        )
-    )
+    print(_dump(result))
 
 
 if __name__ == "__main__":

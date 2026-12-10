@@ -32,6 +32,9 @@ This document tracks the overall progress of the Career OS project.
 - [x] Business Rules
 - [x] Project Rules
 - [x] M1 Architecture Baseline Committed to GitHub
+- [x] Deterministic CV extraction (Ollama/Qwen removed)
+- [x] Job tracker with duplicate protection (CLI + SQLite + CSV)
+- [x] MIT License
 
 ---
 
@@ -69,4 +72,4 @@ Define the core business entities and their relationships.
 
 Last Updated
 
-19 July 2026
+10 December 2026

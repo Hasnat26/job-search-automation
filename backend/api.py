@@ -54,8 +54,7 @@ async def upload_cv(file: UploadFile = File(...)) -> dict:
             detail="CV exceeds the 10 MB upload limit",
         )
 
-    db_path = os.getenv("JOB_AGENT_DB", "data/job_agent.db")
-    model = os.getenv("OLLAMA_MODEL", "qwen3:4b")
+    db_path = str(Path(os.getenv("JOB_AGENT_DB", "data/job_agent.db")).expanduser())
 
     with tempfile.TemporaryDirectory(prefix="job-agent-upload-") as temp_dir:
         upload_path = Path(temp_dir) / filename
@@ -65,7 +64,6 @@ async def upload_cv(file: UploadFile = File(...)) -> dict:
             result = ingest_cv(
                 str(upload_path),
                 db_path=db_path,
-                model=model,
             )
         except FileNotFoundError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

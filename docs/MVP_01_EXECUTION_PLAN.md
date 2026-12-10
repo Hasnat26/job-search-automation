@@ -3,13 +3,13 @@
 ## Goal
 Build the first executable Universal Job Agent path:
 
-`CV → text + metadata → local Ollama/Qwen JSON → evidence gate → candidate profile → SQLite`
+`CV → text + metadata → deterministic extraction → evidence gate → candidate profile → SQLite`
 
 ## Components
 - PDF: PyMuPDF
 - DOCX: python-docx
 - TXT/MD: standard library
-- LLM: Ollama HTTP API, default `qwen3:8b`
+- Extraction: deterministic, no LLM (Ollama/Qwen removed)
 - Persistence: SQLite
 - Tests: pytest-compatible tests
 
@@ -21,8 +21,7 @@ Build the first executable Universal Job Agent path:
 - Missing immigration/work-authorization information remains UNKNOWN; it is never treated as permission to work.
 
 ## Retry/failure
-- LLM JSON is requested with Ollama's JSON mode.
-- Parse/validation gets one retry.
+- Extraction is deterministic; the same input always gives the same output.
 - Persistent failure is stored as an extraction failure and no candidate facts are created.
 - Empty/near-empty CV extraction fails loudly.
 
@@ -30,7 +29,7 @@ Build the first executable Universal Job Agent path:
 `python -m backend.cli ingest-cv ./data/cv.pdf`
 
 Optional:
-`--db data/job_agent.db --model qwen3:8b`
+`--db data/job_agent.db`
 
 ## Next increments
 1. Add a richer Pydantic JSON schema and field-level evidence validation.

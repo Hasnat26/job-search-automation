@@ -35,10 +35,9 @@ def test_upload_rejects_empty_file():
 def test_upload_calls_ingestion(monkeypatch):
     captured = {}
 
-    def fake_ingest(path, db_path, model):
+    def fake_ingest(path, db_path):
         captured["path"] = Path(path)
         captured["db_path"] = db_path
-        captured["model"] = model
         return {"document_id": 1, "profile_id": 1, "duplicate": False}
 
     monkeypatch.setattr("backend.api.ingest_cv", fake_ingest)
