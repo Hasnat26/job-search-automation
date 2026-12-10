@@ -77,3 +77,9 @@ def test_import_handles_sheet_export_headers(tracker, tmp_path):
     assert tracker.import_csv(src)["created"] == 1
     row = tracker.list()[0]
     assert row["first_seen"] == "2026-12-10" and row["url"] is None
+
+
+def test_import_tolerates_utf8_bom(tracker, tmp_path):
+    src = tmp_path / "bom.csv"
+    src.write_bytes("﻿Company,Title,Location,Status\nNNE,Senior PM,Kalundborg,Shortlisted\n".encode("utf-8"))
+    assert tracker.import_csv(src) == {"created": 1, "skipped": 0}

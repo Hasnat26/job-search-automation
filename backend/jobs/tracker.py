@@ -104,7 +104,7 @@ class JobTracker:
 
     def import_csv(self, path: str | Path) -> dict:
         created = skipped = 0
-        with Path(path).open(newline="", encoding="utf-8") as fh:
+        with Path(path).open(newline="", encoding="utf-8-sig") as fh:
             for row in csv.DictReader(fh):
                 row = {k.strip().lower().replace(" ", "_"): (v or None) for k, v in row.items() if k}
                 if not row.get("company") or not row.get("title"):
