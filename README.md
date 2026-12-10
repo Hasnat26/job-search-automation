@@ -6,10 +6,15 @@ Evidence-aware job search and application toolkit. It prepares work for the cand
 - **CV ingestion:** PDF/DOCX/TXT/MD → Markdown (MarkItDown) → deterministic extraction → evidence gate → candidate profile in SQLite. No LLM or network service is required.
 - **Job tracker:** records every job seen or applied for, so one never resurfaces in later searches. Any status, including *Skipped*, counts as seen.
 
+## Public code, private data
+This repository is public and holds **code only**. CVs, the database and the job tracker live on the local machine, outside git. See [docs/PRIVACY_AND_DATA.md](docs/PRIVACY_AND_DATA.md) and [docs/DAILY_WORKFLOW.md](docs/DAILY_WORKFLOW.md).
+
 ## Install
 ```bash
 pip install -r requirements.txt
 python -m pytest -q
+sh scripts/install-hooks.sh        # blocks personal data from being committed
+export JOB_AGENT_DB=~/career-data/job_agent.db   # private database outside the repo
 ```
 
 ## Use
@@ -21,7 +26,8 @@ python -m backend.cli ingest-cv ./data/cv.pdf
 python -m backend.cli job-add "NNE" "Senior Project Manager" --location "Kalundborg" --status Shortlisted
 python -m backend.cli job-status 1 Applied --cv-version v3
 python -m backend.cli job-list --status Applied
-python -m backend.cli job-import jobs.csv      # columns: company,title,location,status,fit,url,notes,...
+python -m backend.cli job-import jobs.csv      # see examples/jobs.sample.csv
+python -m backend.cli job-filter candidates.json   # prints only unseen jobs and records them
 python -m backend.cli job-export jobs-backup.csv
 ```
 Web UI: `uvicorn backend.api:app` then open `http://127.0.0.1:8000`.

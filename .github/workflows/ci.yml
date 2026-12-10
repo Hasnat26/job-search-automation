@@ -26,5 +26,8 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install pytest
 
+      - name: Privacy check (no personal data in the public repo)
+        run: python scripts/privacy_check.py
+
       - name: Run tests
         run: python -m pytest -q

@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -11,8 +12,15 @@ from backend.candidate.extractor import (
 from backend.candidate.ingestion import sha256_file
 from backend.candidate.markitdown_adapter import convert_to_markdown, read_markdown
 from backend.database.sqlite import SQLiteStore
-from backend.jobs.tracker import STATUSES, JobTracker
+from backend.jobs.tracker import STATUSES, JobTracker, make_job_key
 from backend.evidence.service import apply_evidence_gate, normalize_evidence
+
+
+def _default_db() -> str:
+    return str(Path(os.getenv("JOB_AGENT_DB", "data/job_agent.db")).expanduser())
+
+
+DEFAULT_DB = _default_db()
 
 
 def convert_cv_to_markdown(path: str, output: str | None = None) -> dict:
@@ -31,7 +39,7 @@ def convert_cv_to_markdown(path: str, output: str | None = None) -> dict:
 
 def ingest_markdown(
     path: str,
-    db_path: str = "data/job_agent.db",
+    db_path: str = DEFAULT_DB,
     document_sha256: str | None = None,
 ) -> dict:
     """Ingest an already-created Markdown artifact."""
@@ -148,7 +156,7 @@ def ingest_markdown(
 
 def ingest_cv(
     path: str,
-    db_path: str = "data/job_agent.db",
+    db_path: str = DEFAULT_DB,
 ) -> dict:
     """End-to-end CV ingestion with duplicate protection."""
 
@@ -242,6 +250,22 @@ def ingest_cv(
         return result
 
 
+def filter_candidates(tracker: JobTracker, candidates: list[dict], status: str, dry_run: bool) -> list[dict]:
+    """Return only jobs not yet tracked, and record them so they never reappear."""
+    fresh = tracker.filter_unseen(candidates)
+    unique, seen_keys = [], set()
+    for job in fresh:
+        key = make_job_key(job.get("company", ""), job.get("title", ""), job.get("location"), job.get("url"))
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        unique.append(job)
+        if not dry_run:
+            tracker.add(job["company"], job["title"], job.get("location"), status=status,
+                        fit=job.get("fit"), url=job.get("url"), notes=job.get("notes"))
+    return unique
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="job-agent"
@@ -277,7 +301,7 @@ def main() -> None:
     ingest_md.add_argument("path")
     ingest_md.add_argument(
         "--db",
-        default="data/job_agent.db",
+        default=DEFAULT_DB,
     )
 
     ingest = sub.add_parser(
@@ -291,7 +315,7 @@ def main() -> None:
     ingest.add_argument("path")
     ingest.add_argument(
         "--db",
-        default="data/job_agent.db",
+        default=DEFAULT_DB,
     )
 
     job_add = sub.add_parser("job-add", help="Record a job in the tracker")
@@ -302,25 +326,35 @@ def main() -> None:
     job_add.add_argument("--status", default="Seen", choices=STATUSES)
     job_add.add_argument("--fit", default=None)
     job_add.add_argument("--notes", default=None)
-    job_add.add_argument("--db", default="data/job_agent.db")
+    job_add.add_argument("--db", default=DEFAULT_DB)
 
     job_status = sub.add_parser("job-status", help="Change a tracked job's status")
     job_status.add_argument("job_id", type=int)
     job_status.add_argument("status", choices=STATUSES)
     job_status.add_argument("--cv-version", default=None)
-    job_status.add_argument("--db", default="data/job_agent.db")
+    job_status.add_argument("--db", default=DEFAULT_DB)
 
     job_list = sub.add_parser("job-list", help="List tracked jobs")
     job_list.add_argument("--status", default=None, choices=STATUSES)
-    job_list.add_argument("--db", default="data/job_agent.db")
+    job_list.add_argument("--db", default=DEFAULT_DB)
 
     job_import = sub.add_parser("job-import", help="Import jobs from CSV")
     job_import.add_argument("path")
-    job_import.add_argument("--db", default="data/job_agent.db")
+    job_import.add_argument("--db", default=DEFAULT_DB)
 
     job_export = sub.add_parser("job-export", help="Export tracked jobs to CSV")
     job_export.add_argument("path")
-    job_export.add_argument("--db", default="data/job_agent.db")
+    job_export.add_argument("--db", default=DEFAULT_DB)
+
+    job_filter = sub.add_parser(
+        "job-filter",
+        help="Read candidate jobs (JSON list, file or stdin), print only unseen ones and record them",
+    )
+    job_filter.add_argument("path", nargs="?", default="-")
+    job_filter.add_argument("--status", default="Shortlisted", choices=STATUSES,
+                            help="status recorded for the unseen jobs it prints")
+    job_filter.add_argument("--dry-run", action="store_true", help="do not record anything")
+    job_filter.add_argument("--db", default=DEFAULT_DB)
 
     args = parser.parse_args()
 
@@ -338,6 +372,9 @@ def main() -> None:
                 result = {"job_id": args.job_id, "status": args.status}
             elif args.command == "job-list":
                 result = tracker.list(args.status)
+            elif args.command == "job-filter":
+                raw = sys.stdin.read() if args.path == "-" else Path(args.path).read_text(encoding="utf-8")
+                result = filter_candidates(tracker, json.loads(raw), args.status, args.dry_run)
             elif args.command == "job-import":
                 result = tracker.import_csv(args.path)
             else:

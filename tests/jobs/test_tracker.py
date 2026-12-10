@@ -49,3 +49,19 @@ def test_csv_roundtrip(tracker, tmp_path):
     out = tmp_path / "out.csv"
     assert tracker.export_csv(out) == 1
     assert "Shortlisted" in out.read_text(encoding="utf-8")
+
+
+def test_filter_candidates_records_and_dedupes(tmp_path):
+    from backend.cli import filter_candidates
+
+    t = JobTracker(tmp_path / "f.db")
+    t.add("Siemens", "PM", "Beersel", status="Skipped")
+    cands = [
+        {"company": "Siemens", "title": "PM", "location": "Beersel"},
+        {"company": "ABB", "title": "PM", "location": "Zurich"},
+        {"company": "abb", "title": "PM", "location": "Zurich"},
+    ]
+    first = filter_candidates(t, cands, "Shortlisted", dry_run=False)
+    assert [c["company"] for c in first] == ["ABB"]
+    assert filter_candidates(t, cands, "Shortlisted", dry_run=False) == []
+    t.close()
