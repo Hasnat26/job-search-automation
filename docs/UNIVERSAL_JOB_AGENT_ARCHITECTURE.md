@@ -20,7 +20,7 @@
 ## Supporting components
 - MarkItDown fork: document ingestion option.
 - PyMuPDF/python-docx: deterministic extraction fallback.
-- Ollama + local Qwen: semantic extraction/matching/tailoring.
+- Semantic matching/tailoring: no local LLM in the current design (Ollama/Qwen removed); to be re-decided at the Job Matching milestone.
 - Existing LinkedIn jobs-guest search code: to be wrapped after inspection.
 - n8n: orchestration, scheduling, notifications, email workflows; not the source of truth.
 - browser-use: later permitted browser assistance.

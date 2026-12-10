@@ -5,16 +5,13 @@ import tempfile
 from pathlib import Path
 
 from backend.candidate.extractor import (
-    build_extraction_prompt,
-    chunk_markdown,
+    extract_deterministic_profile,
     merge_profiles,
-    normalize_missing,
-    parse_profile_json,
 )
 from backend.candidate.ingestion import sha256_file
 from backend.candidate.markitdown_adapter import convert_to_markdown, read_markdown
-from backend.candidate.ollama import OllamaProvider
 from backend.database.sqlite import SQLiteStore
+from backend.jobs.tracker import STATUSES, JobTracker
 from backend.evidence.service import apply_evidence_gate, normalize_evidence
 
 
@@ -32,39 +29,9 @@ def convert_cv_to_markdown(path: str, output: str | None = None) -> dict:
     return result
 
 
-def _extract_chunks(markdown: str, provider: OllamaProvider) -> list[dict]:
-    """Build a reliable baseline profile, with optional LLM enrichment."""
-    from backend.candidate.extractor import extract_deterministic_profile
-
-    baseline = extract_deterministic_profile(markdown)
-    profiles = [baseline]
-
-    # CPU-only machines should not block ingestion on an optional LLM call.
-    # Enable explicitly with ENABLE_LLM_EXTRACTION=1.
-    if os.getenv("ENABLE_LLM_EXTRACTION", "").lower() not in {"1", "true", "yes"}:
-        print("Candidate extraction: deterministic baseline complete; LLM enrichment disabled", flush=True)
-        return profiles
-
-    chunks = chunk_markdown(markdown)
-    print(f"Candidate extraction: {len(chunks)} chunks queued for optional LLM enrichment", flush=True)
-
-    for index, chunk in enumerate(chunks, start=1):
-        prompt = build_extraction_prompt(chunk, chunk_index=index, total_chunks=len(chunks))
-        try:
-            print(f"[chunk {index}/{len(chunks)}] optional LLM enrichment...", flush=True)
-            parsed = parse_profile_json(provider.generate_json(prompt))
-            profiles.append(normalize_missing(parsed))
-            print(f"[chunk {index}/{len(chunks)}] enrichment completed", flush=True)
-        except Exception as exc:
-            print(f"[chunk {index}/{len(chunks)}] enrichment skipped: {exc}", flush=True)
-
-    return profiles
-
-
 def ingest_markdown(
     path: str,
     db_path: str = "data/job_agent.db",
-    model: str | None = None,
     document_sha256: str | None = None,
 ) -> dict:
     """Ingest an already-created Markdown artifact."""
@@ -83,12 +50,7 @@ def ingest_markdown(
         flush=True,
     )
 
-    provider = OllamaProvider(model=model)
-
-    chunk_profiles = _extract_chunks(
-        markdown,
-        provider,
-    )
+    chunk_profiles = [extract_deterministic_profile(markdown)]
 
     print(
         "Candidate extraction: merging knowledge...",
@@ -187,7 +149,6 @@ def ingest_markdown(
 def ingest_cv(
     path: str,
     db_path: str = "data/job_agent.db",
-    model: str | None = None,
 ) -> dict:
     """End-to-end CV ingestion with duplicate protection."""
 
@@ -200,7 +161,7 @@ def ingest_cv(
     source_sha256 = sha256_file(source)
 
     # Check for an existing document BEFORE running
-    # MarkItDown or Ollama.
+    # MarkItDown.
     store = SQLiteStore(db_path)
 
     try:
@@ -240,7 +201,7 @@ def ingest_cv(
             ),
         }
 
-    # Only new CVs reach MarkItDown/Ollama.
+    # Only new CVs reach MarkItDown.
     with tempfile.TemporaryDirectory(
         prefix="job-agent-md-"
     ) as temp_dir:
@@ -269,7 +230,6 @@ def ingest_cv(
         result = ingest_markdown(
             str(temporary_md),
             db_path=db_path,
-            model=model,
             document_sha256=source_sha256,
         )
 
@@ -319,10 +279,6 @@ def main() -> None:
         "--db",
         default="data/job_agent.db",
     )
-    ingest_md.add_argument(
-        "--model",
-        default=None,
-    )
 
     ingest = sub.add_parser(
         "ingest-cv",
@@ -337,12 +293,59 @@ def main() -> None:
         "--db",
         default="data/job_agent.db",
     )
-    ingest.add_argument(
-        "--model",
-        default=None,
-    )
+
+    job_add = sub.add_parser("job-add", help="Record a job in the tracker")
+    job_add.add_argument("company")
+    job_add.add_argument("title")
+    job_add.add_argument("--location", default=None)
+    job_add.add_argument("--url", default=None)
+    job_add.add_argument("--status", default="Seen", choices=STATUSES)
+    job_add.add_argument("--fit", default=None)
+    job_add.add_argument("--notes", default=None)
+    job_add.add_argument("--db", default="data/job_agent.db")
+
+    job_status = sub.add_parser("job-status", help="Change a tracked job's status")
+    job_status.add_argument("job_id", type=int)
+    job_status.add_argument("status", choices=STATUSES)
+    job_status.add_argument("--cv-version", default=None)
+    job_status.add_argument("--db", default="data/job_agent.db")
+
+    job_list = sub.add_parser("job-list", help="List tracked jobs")
+    job_list.add_argument("--status", default=None, choices=STATUSES)
+    job_list.add_argument("--db", default="data/job_agent.db")
+
+    job_import = sub.add_parser("job-import", help="Import jobs from CSV")
+    job_import.add_argument("path")
+    job_import.add_argument("--db", default="data/job_agent.db")
+
+    job_export = sub.add_parser("job-export", help="Export tracked jobs to CSV")
+    job_export.add_argument("path")
+    job_export.add_argument("--db", default="data/job_agent.db")
 
     args = parser.parse_args()
+
+    if args.command.startswith("job-"):
+        tracker = JobTracker(args.db)
+        try:
+            if args.command == "job-add":
+                job_id, created = tracker.add(
+                    args.company, args.title, args.location, status=args.status,
+                    fit=args.fit, url=args.url, notes=args.notes,
+                )
+                result = {"job_id": job_id, "created": created}
+            elif args.command == "job-status":
+                tracker.set_status(args.job_id, args.status, cv_version=args.cv_version)
+                result = {"job_id": args.job_id, "status": args.status}
+            elif args.command == "job-list":
+                result = tracker.list(args.status)
+            elif args.command == "job-import":
+                result = tracker.import_csv(args.path)
+            else:
+                result = {"exported": tracker.export_csv(args.path)}
+        finally:
+            tracker.close()
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return
 
     if args.command == "convert-cv":
         result = convert_cv_to_markdown(
@@ -354,14 +357,12 @@ def main() -> None:
         result = ingest_markdown(
             args.path,
             args.db,
-            args.model,
         )
 
     elif args.command == "ingest-cv":
         result = ingest_cv(
             args.path,
             args.db,
-            args.model,
         )
 
     else:

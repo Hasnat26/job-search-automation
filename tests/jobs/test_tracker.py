@@ -1,0 +1,51 @@
+import pytest
+
+from backend.jobs.tracker import JobTracker, make_job_key
+
+
+@pytest.fixture()
+def tracker(tmp_path):
+    t = JobTracker(tmp_path / "t.db")
+    yield t
+    t.close()
+
+
+def test_linkedin_id_wins_over_title():
+    a = make_job_key("X", "A", None, "https://www.linkedin.com/jobs/view/senior-pm-4123456789/")
+    b = make_job_key("Y", "B", None, "https://www.linkedin.com/jobs/view/4123456789?trk=x")
+    assert a == b == "linkedin:4123456789"
+
+
+def test_duplicate_is_not_added_twice(tracker):
+    _, first = tracker.add("NNE", "Senior PM", "Kalundborg")
+    _, second = tracker.add("nne", "Senior  PM", "kalundborg", status="Applied")
+    assert first and not second
+    assert len(tracker.list()) == 1
+
+
+def test_any_status_counts_as_seen(tracker):
+    tracker.add("Siemens", "PM", "Beersel", status="Skipped")
+    cands = [{"company": "Siemens", "title": "PM", "location": "Beersel"},
+             {"company": "ABB", "title": "PM", "location": "Zurich"}]
+    assert [c["company"] for c in tracker.filter_unseen(cands)] == ["ABB"]
+
+
+def test_set_status_applied_stamps_date(tracker):
+    job_id, _ = tracker.add("ABB", "PM")
+    tracker.set_status(job_id, "Applied", cv_version="v3")
+    row = tracker.list("Applied")[0]
+    assert row["applied_date"] and row["cv_version"] == "v3"
+
+
+def test_invalid_status_rejected(tracker):
+    with pytest.raises(ValueError):
+        tracker.add("A", "B", status="Maybe")
+
+
+def test_csv_roundtrip(tracker, tmp_path):
+    src = tmp_path / "in.csv"
+    src.write_text("Company,Title,Location,Status\nNNE,Senior PM,Kalundborg,Shortlisted\n,NoCompany,x,Seen\n", encoding="utf-8")
+    assert tracker.import_csv(src) == {"created": 1, "skipped": 1}
+    out = tmp_path / "out.csv"
+    assert tracker.export_csv(out) == 1
+    assert "Shortlisted" in out.read_text(encoding="utf-8")
