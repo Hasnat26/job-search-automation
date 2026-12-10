@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import importlib.util
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -23,13 +25,23 @@ def _command() -> list[str]:
         if package_src.exists():
             return [sys.executable, "-m", "markitdown"]
 
-    markitdown_executable = Path(sys.executable).with_name(
-        "markitdown.exe" if os.name == "nt" else "markitdown"
-    )
-    if markitdown_executable.is_file():
-        return [str(markitdown_executable)]
+    exe_name = "markitdown.exe" if os.name == "nt" else "markitdown"
+    python_dir = Path(sys.executable).parent
+    # venv/Unix: next to python. Windows system install: ...\Scripts\markitdown.exe.
+    for candidate in (python_dir / exe_name, python_dir / "Scripts" / exe_name):
+        if candidate.is_file():
+            return [str(candidate)]
+
+    on_path = shutil.which("markitdown")
+    if on_path:
+        return [on_path]
+
+    # Most robust: run the package installed in this interpreter.
+    if importlib.util.find_spec("markitdown") is not None:
+        return [sys.executable, "-m", "markitdown"]
 
     return ["markitdown"]
+
 
 def convert_to_markdown(source: str | Path, output: str | Path) -> dict:
     """Use the standalone MarkItDown repo/tool to create a Markdown artifact."""
