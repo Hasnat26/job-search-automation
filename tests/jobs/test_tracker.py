@@ -99,3 +99,17 @@ def test_old_keys_are_refreshed_on_open(tmp_path):
     t2 = JobTracker(tmp_path / "k.db")
     assert t2.has_seen("Rased", "PM", "Riyadh")
     t2.close()
+
+
+def test_update_corrects_record_and_rekeys(tracker):
+    job_id, _ = tracker.add("Wrong Co", "Wrong title", "Kalundborg")
+    tracker.update(job_id, company="Job-Link A/S", title="PM", url="https://www.linkedin.com/jobs/view/4499820934/")
+    assert tracker.has_seen("x", "y", None, "https://www.linkedin.com/jobs/view/4499820934/")
+    assert not tracker.has_seen("Wrong Co", "Wrong title", "Kalundborg")
+
+
+def test_update_refuses_to_create_duplicate(tracker):
+    tracker.add("A", "PM", "X")
+    other, _ = tracker.add("B", "PM", "X")
+    with pytest.raises(ValueError):
+        tracker.update(other, company="A")

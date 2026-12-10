@@ -111,6 +111,27 @@ class JobTracker:
             raise KeyError(f"No job with id {job_id}")
         self.conn.commit()
 
+    def update(self, job_id: int, **fields: str | None) -> None:
+        """Correct a record's details (company, title, location, url, fit, notes, cv_version, applied_date)."""
+        allowed = {"company", "title", "location", "url", "fit", "notes", "cv_version", "applied_date"}
+        bad = set(fields) - allowed
+        if bad:
+            raise ValueError(f"Cannot update: {sorted(bad)}")
+        fields = {k: v for k, v in fields.items() if v is not None}
+        if not fields:
+            return
+        row = self.conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"No job with id {job_id}")
+        merged = {**dict(row), **fields}
+        key = make_job_key(merged["company"], merged["title"], merged["location"], merged["url"])
+        clash = self.conn.execute("SELECT id FROM jobs WHERE job_key=? AND id<>?", (key, job_id)).fetchone()
+        if clash:
+            raise ValueError(f"That would duplicate job {clash['id']}")
+        sets = ", ".join(f"{k}=?" for k in fields)
+        self.conn.execute(f"UPDATE jobs SET {sets}, job_key=? WHERE id=?", (*fields.values(), key, job_id))
+        self.conn.commit()
+
     def list(self, status: str | None = None) -> list[dict]:
         sql, args = "SELECT * FROM jobs", ()
         if status:

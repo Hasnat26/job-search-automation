@@ -334,6 +334,12 @@ def main() -> None:
     job_status.add_argument("--cv-version", default=None)
     job_status.add_argument("--db", default=DEFAULT_DB)
 
+    job_update = sub.add_parser("job-update", help="Correct details of a tracked job")
+    job_update.add_argument("job_id", type=int)
+    for name in ("company", "title", "location", "url", "fit", "notes", "cv-version"):
+        job_update.add_argument(f"--{name}", default=None)
+    job_update.add_argument("--db", default=DEFAULT_DB)
+
     job_list = sub.add_parser("job-list", help="List tracked jobs")
     job_list.add_argument("--status", default=None, choices=STATUSES)
     job_list.add_argument("--db", default=DEFAULT_DB)
@@ -370,6 +376,10 @@ def main() -> None:
             elif args.command == "job-status":
                 tracker.set_status(args.job_id, args.status, cv_version=args.cv_version)
                 result = {"job_id": args.job_id, "status": args.status}
+            elif args.command == "job-update":
+                tracker.update(args.job_id, company=args.company, title=args.title, location=args.location,
+                               url=args.url, fit=args.fit, notes=args.notes, cv_version=args.cv_version)
+                result = {"job_id": args.job_id, "updated": True}
             elif args.command == "job-list":
                 result = tracker.list(args.status)
             elif args.command == "job-filter":
