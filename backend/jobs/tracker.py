@@ -6,6 +6,7 @@ normalised company|title|location triple. Any status (even Skipped) counts as se
 import csv
 import re
 import sqlite3
+import unicodedata
 from datetime import date
 from pathlib import Path
 from typing import Iterable
@@ -33,7 +34,10 @@ CREATE TABLE IF NOT EXISTS jobs (
 
 
 def _norm(value: str | None) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (value or "").lower()).strip()
+    """Case-, accent- and punctuation-insensitive form; keeps non-Latin letters (e.g. Bangla, Arabic)."""
+    text = unicodedata.normalize("NFKD", (value or "").casefold())
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return re.sub(r"[\W_]+", " ", text).strip()
 
 
 def make_job_key(company: str, title: str, location: str | None = None, url: str | None = None) -> str:
@@ -51,7 +55,18 @@ class JobTracker:
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        self._refresh_keys()
         self.conn.commit()
+
+    def _refresh_keys(self) -> None:
+        """Recompute keys after a normalisation change so old rows still match new lookups."""
+        for row in self.conn.execute("SELECT id, job_key, company, title, location, url FROM jobs").fetchall():
+            key = make_job_key(row["company"], row["title"], row["location"], row["url"])
+            if key != row["job_key"]:
+                try:
+                    self.conn.execute("UPDATE jobs SET job_key=? WHERE id=?", (key, row["id"]))
+                except sqlite3.IntegrityError:
+                    pass  # two old rows now identify the same job; keep both, leave the old key
 
     def add(self, company: str, title: str, location: str | None = None, *, status: str = "Seen",
             fit: str | None = None, url: str | None = None, notes: str | None = None,

@@ -83,3 +83,19 @@ def test_import_tolerates_utf8_bom(tracker, tmp_path):
     src = tmp_path / "bom.csv"
     src.write_bytes("﻿Company,Title,Location,Status\nNNE,Senior PM,Kalundborg,Shortlisted\n".encode("utf-8"))
     assert tracker.import_csv(src) == {"created": 1, "skipped": 0}
+
+
+def test_accents_and_non_latin_are_kept_in_keys():
+    assert make_job_key("Rasēd", "PM", "Riyadh") == make_job_key("Rased", "PM", "Riyadh")
+    assert make_job_key("X", "প্রকল্প ব্যবস্থাপক", None) != make_job_key("X", "অন্য পদ", None)
+
+
+def test_old_keys_are_refreshed_on_open(tmp_path):
+    t = JobTracker(tmp_path / "k.db")
+    t.add("Rasēd", "PM", "Riyadh")
+    t.conn.execute("UPDATE jobs SET job_key='ras d|pm|riyadh'")
+    t.conn.commit()
+    t.close()
+    t2 = JobTracker(tmp_path / "k.db")
+    assert t2.has_seen("Rased", "PM", "Riyadh")
+    t2.close()
