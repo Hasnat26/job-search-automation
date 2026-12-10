@@ -110,6 +110,8 @@ class JobTracker:
                 if not row.get("company") or not row.get("title"):
                     skipped += 1
                     continue
+                link = row.get("url") or row.get("source_/_link")
+                row["url"] = link if link and link.startswith("http") else None
                 _, new = self.add(
                     row["company"], row["title"], row.get("location"),
                     status=row.get("status") or "Seen", fit=row.get("fit"), url=row.get("url"),

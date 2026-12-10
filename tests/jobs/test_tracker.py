@@ -65,3 +65,15 @@ def test_filter_candidates_records_and_dedupes(tmp_path):
     assert [c["company"] for c in first] == ["ABB"]
     assert filter_candidates(t, cands, "Shortlisted", dry_run=False) == []
     t.close()
+
+
+def test_import_handles_sheet_export_headers(tracker, tmp_path):
+    src = tmp_path / "sheet.csv"
+    src.write_text(
+        "Company,Title,Location,Status,Fit,First seen,Applied date,CV version,Source / link,Notes\n"
+        "NNE,Senior PM,Kalundborg,Shortlisted,High,2026-12-10,,,LinkedIn Jobs,note\n",
+        encoding="utf-8",
+    )
+    assert tracker.import_csv(src)["created"] == 1
+    row = tracker.list()[0]
+    assert row["first_seen"] == "2026-12-10" and row["url"] is None
