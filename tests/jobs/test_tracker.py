@@ -113,3 +113,12 @@ def test_update_refuses_to_create_duplicate(tracker):
     other, _ = tracker.add("B", "PM", "X")
     with pytest.raises(ValueError):
         tracker.update(other, company="A")
+
+
+def test_cli_output_survives_legacy_console(tmp_path):
+    import os, subprocess, sys
+    db = tmp_path / "e.db"
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    for cmd in (["job-add", "Rasēd", "PM", "--db", str(db)], ["job-list", "--db", str(db)]):
+        out = subprocess.run([sys.executable, "-m", "backend.cli", *cmd], env=env, capture_output=True, text=True)
+        assert out.returncode == 0, out.stderr

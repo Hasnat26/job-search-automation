@@ -266,6 +266,12 @@ def filter_candidates(tracker: JobTracker, candidates: list[dict], status: str, 
     return unique
 
 
+def _dump(result) -> str:
+    """JSON text that the current console can always encode (escapes non-ASCII on legacy code pages)."""
+    encoding = (sys.stdout.encoding or "").lower()
+    return json.dumps(result, indent=2, ensure_ascii="utf" not in encoding)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="job-agent"
@@ -391,7 +397,7 @@ def main() -> None:
                 result = {"exported": tracker.export_csv(args.path)}
         finally:
             tracker.close()
-        print(json.dumps(result, indent=2, ensure_ascii=False))
+        print(_dump(result))
         return
 
     if args.command == "convert-cv":
@@ -417,13 +423,7 @@ def main() -> None:
             f"Unsupported command: {args.command}"
         )
 
-    print(
-        json.dumps(
-            result,
-            indent=2,
-            ensure_ascii=False,
-        )
-    )
+    print(_dump(result))
 
 
 if __name__ == "__main__":
