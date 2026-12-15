@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0b1429"/><stop offset="1" stop-color="#1b3150"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#fff" opacity=".055"/></pattern>
+  </defs>
+  <rect width="1200" height="360" rx="26" fill="url(#bg)"/>
+  <rect width="1200" height="360" rx="26" fill="url(#grid)"/>
+  <circle cx="1030" cy="180" r="190" fill="#73b99b" opacity=".12"/>
+  <text x="64" y="77" fill="#a7d6c1" font-family="Arial,sans-serif" font-size="16" font-weight="700" letter-spacing="3">EVIDENCE-AWARE · LOCAL-FIRST</text>
+  <text x="64" y="151" fill="#fff" font-family="Arial,sans-serif" font-size="56" font-weight="700">Job Search Automation</text>
+  <text x="64" y="201" fill="#c6d2e2" font-family="Arial,sans-serif" font-size="25">Track opportunities. Prepare with evidence. Apply yourself.</text>
+  <rect x="64" y="246" width="160" height="42" rx="21" fill="#fff" opacity=".12" stroke="#8cc7ad"/>
+  <text x="144" y="273" text-anchor="middle" fill="#e6f4ee" font-family="Arial,sans-serif" font-size="15" font-weight="700">PRIVATE DATA STAYS LOCAL</text>
+  <rect x="856" y="57" width="247" height="252" rx="22" fill="#f7f9fc" stroke="#d9e3ef"/>
+  <rect x="882" y="82" width="77" height="102" rx="10" fill="#e4ebf5"/>
+  <path d="M897 105h47m-47 15h34m-34 15h42m-42 15h28" stroke="#6b7d98" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="935" cy="171" r="10" fill="#45ad82" stroke="#fff" stroke-width="3"/>
+  <rect x="977" y="82" width="101" height="53" rx="12" fill="#fff" stroke="#dce4ef"/>
+  <circle cx="993" cy="102" r="7" fill="#5a87d7"/>
+  <path d="M1009 99h52m-52 12h38" stroke="#a9b5c7" stroke-width="5" stroke-linecap="round"/>
+  <rect x="977" y="148" width="101" height="53" rx="12" fill="#fff" stroke="#dce4ef"/>
+  <circle cx="993" cy="168" r="7" fill="#e3a343"/>
+  <path d="M1009 165h52m-52 12h38" stroke="#a9b5c7" stroke-width="5" stroke-linecap="round"/>
+  <rect x="882" y="219" width="196" height="57" rx="13" fill="#e8f5ee"/>
+  <path d="m903 247 11 11 22-25" fill="none" stroke="#328c67" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="948" y="251" fill="#31755b" font-family="Arial,sans-serif" font-size="14" font-weight="700">YOU STAY IN CONTROL</text>
+</svg>

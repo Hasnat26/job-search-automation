@@ -1,10 +1,26 @@
+<div align="center">
+
+<img src="assets/social/cover.svg" alt="Evidence-aware job tracking and CV preparation; the user stays in control of every application" width="100%">
+
 # Universal AI Job Search Automation
 
-Evidence-aware job search and application toolkit. It prepares work for the candidate; it never submits applications on its own.
+**An evidence-aware toolkit for job tracking and CV preparation. You stay in control; it never submits applications.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-25324b?style=for-the-badge)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-CLI%20%2B%20local%20API-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![Private data](https://img.shields.io/badge/Personal%20data-Stays%20local-27856a?style=for-the-badge)](#public-code-private-data)
+
+[What it does](#what-it-does) · [Install](#install) · [Use](#use) · [Privacy](#public-code-private-data) · [Rules](#rules)
+
+</div>
+
+---
 
 ## What it does
+
 - **CV ingestion:** PDF/DOCX/TXT/MD → Markdown (MarkItDown) → deterministic extraction → evidence gate → candidate profile in SQLite. No LLM or network service is required.
 - **Job tracker:** records every job seen or applied for, so one never resurfaces in later searches. Any status, including *Skipped*, counts as seen.
+
 
 ## Public code, private data
 This repository is public and holds **code only**. CVs, the database and the job tracker live on the local machine, outside git. See [docs/PRIVACY_AND_DATA.md](docs/PRIVACY_AND_DATA.md) and [docs/DAILY_WORKFLOW.md](docs/DAILY_WORKFLOW.md).
