@@ -2,7 +2,7 @@
 
 <img src="assets/social/cover.svg" alt="Evidence-aware job tracking and CV preparation; the user stays in control of every application" width="100%">
 
-# Universal AI Job Search Automation
+# Evidence-aware CV Parser and Job Tracker
 
 **An evidence-aware toolkit for job tracking and CV preparation. You stay in control; it never submits applications.**
 
